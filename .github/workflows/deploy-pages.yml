@@ -1,0 +1,150 @@
+name: Deploy F-Droid Pages
+
+# Publishes https://klas96.github.io/fdroid/ from a clean staging directory.
+# APKs under GitHub's 100 MB git limit still arrive via pushes to master.
+# Larger APKs are downloaded from GitHub Releases (see external-releases.yml).
+# The client URL stays https://klas96.github.io/fdroid/repo.
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+  repository_dispatch:
+    types: [publish-fdroid]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout (skip historical APK blobs)
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+          # Non-cone patterns below match metadata, icons, scripts, and root
+          # files only. Combined with checkout's default blob:none filter this
+          # does not download the multi-GB repo/*.apk history. The stage step
+          # fetches just the newest git APKs with git cat-file.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            metadata
+            icons
+            scripts
+            tmp
+            .github
+            download.html
+            README.md
+            config.yml
+            external-releases.yml
+            index.html
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install fdroidserver
+        run: pip install 'fdroidserver==2.4.5'
+
+      # jarsigner rejects APKs signed only with APK Signature Scheme v2/v3
+      # and fdroid would move those current releases into archive/. apksigner
+      # is what the existing indexes were built with.
+      - name: Install Android apksigner
+        run: |
+          set -euo pipefail
+          sdk_root="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$sdk_root"
+          # `yes` exits 141 when sdkmanager closes stdin. Without pipefail the
+          # pipeline status is sdkmanager's own status.
+          set +o pipefail
+          ANDROID_HOME="$sdk_root" yes | ANDROID_HOME="$sdk_root" sdkmanager --install "build-tools;35.0.0"
+          set -o pipefail
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+          echo "$sdk_root/build-tools/35.0.0" >> "$GITHUB_PATH"
+          "$sdk_root/build-tools/35.0.0/apksigner" --version
+
+      - name: Stage repo (newest APKs + external releases)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/deploy_pages.py stage --work "$RUNNER_TEMP/fdroid-work"
+
+      - name: Decode keystore
+        working-directory: ${{ runner.temp }}/fdroid-work
+        env:
+          FDROID_KEYSTORE_BASE64: ${{ secrets.FDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "::error::Secret FDROID_KEYSTORE_BASE64 is not set on Klas96/fdroid"
+            echo "Copy it from Klas96/echoes-of-elysium (same PKCS12 used to sign this repo)."
+            exit 1
+          fi
+          echo "$FDROID_KEYSTORE_BASE64" | base64 -d > keystore.p12
+          chmod 600 keystore.p12
+          # config.yml in git already reads the password from the environment.
+          # Rewrite the work copy only, so a stray literal password cannot be published.
+          sed -i -E \
+            -e 's/^keystorepass:.*/keystorepass: {env: FDROID_KEYSTORE_PASS}/' \
+            -e 's/^keypass:.*/keypass: {env: FDROID_KEYSTORE_PASS}/' config.yml
+          chmod 600 config.yml
+          test ! -e "$GITHUB_WORKSPACE/keystore.p12"
+
+      - name: fdroid update
+        working-directory: ${{ runner.temp }}/fdroid-work
+        env:
+          FDROID_KEYSTORE_PASS: ${{ secrets.FDROID_KEYSTORE_PASS }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FDROID_KEYSTORE_PASS:-}" ]; then
+            echo "::error::Secret FDROID_KEYSTORE_PASS is not set on Klas96/fdroid"
+            exit 1
+          fi
+          fdroid update
+
+      - name: Remove keystore and restore config.yml
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -f "$RUNNER_TEMP/fdroid-work/keystore.p12"
+          rm -f "$RUNNER_TEMP/fdroid-work/config.yml"
+          find "$RUNNER_TEMP/fdroid-work" -name 'keystore.p12' -o -name '*.jks' -o -name '.env' -delete
+          git checkout -- config.yml || true
+          if [ -e keystore.p12 ] || [ -n "$(git status --porcelain -- config.yml)" ]; then
+            echo "::error::keystore.p12 or config.yml leaked into the git checkout"
+            exit 1
+          fi
+
+      - name: Build Pages directory
+        run: python3 scripts/deploy_pages.py publish --work "$RUNNER_TEMP/fdroid-work" --site site
+
+      - name: Verify signed index and secret exclusion
+        run: python3 scripts/deploy_pages.py verify --work "$RUNNER_TEMP/fdroid-work" --site site
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

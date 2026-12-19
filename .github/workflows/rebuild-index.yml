@@ -1,6 +1,9 @@
 name: Rebuild F-Droid index
 
-# Resigns repo/index-v1.jar + entry.jar after metadata/icon changes.
+# Resigns the index committed on master after metadata/icon changes.
+# This does not publish the GitHub Pages site. Clients read the site
+# deployed by deploy-pages.yml, which also picks up GitHub Release APKs
+# that are too large to commit (Echoes of Elysium).
 # Requires repo secrets: FDROID_KEYSTORE_BASE64, FDROID_KEYSTORE_PASS
 # (same values as on echoes-of-elysium / mooves-app release workflows).
 on:
