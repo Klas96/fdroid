@@ -1,7 +1,12 @@
 # F-Droid release guide
 
-Apps are published into this repository from each app’s own GitHub Actions
-release workflow (same pattern as Echoes of Elysium and mooves):
+The public site is deployed by `.github/workflows/deploy-pages.yml`
+(GitHub Actions Pages). Clients stay on `https://klas96.github.io/fdroid/repo`.
+
+## Apps under 100 MB
+
+KeyMatch, mooves, NumBlocks, and First Words keep publishing through git
+(same pattern as mooves):
 
 1. Build a signed APK in the app repo.
 2. Check out `Klas96/fdroid` with the deploy key.
@@ -10,6 +15,22 @@ release workflow (same pattern as Echoes of Elysium and mooves):
    `fdroid/metadata.yml` on first publish).
 5. Run `fdroid update` with the repo keystore secrets.
 6. Commit and push `repo/` and `metadata/`.
+
+The push to `master` starts Deploy F-Droid Pages, which republishes the
+newest versions (including anything listed in `external-releases.yml`).
+
+## Apps over 100 MB
+
+Do not commit the APK. GitHub rejects files over 100 MB. Publish it as a
+GitHub Release asset instead and list the repo in `external-releases.yml`.
+Echoes of Elysium is the first entry. Its release file is
+`echoes-of-elysium-<version>.apk`; the Pages workflow renames it to
+`se.klasholmgren.echoesofelysium_<versionCode>.apk`.
+
+After the Release exists, start the Pages deploy with `workflow_dispatch`
+or `repository_dispatch` (`event_type: publish-fdroid`). See the README
+for the token and the `gh api` call. A later push to `fdroid` `master`
+from any other app also picks up the new release.
 
 ## Legacy scripts
 

@@ -75,6 +75,85 @@ This repository is automatically updated when new versions are released. To get 
 - **Repository Issues**: https://github.com/Klas96/fdroid/issues
 - **Website**: https://keymatch.app
 
+## Publishing the repository (GitHub Actions Pages)
+
+F-Droid clients keep using `https://klas96.github.io/fdroid/repo`. Nothing
+about that URL changes. The site is no longer the `master` branch itself.
+[`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml)
+builds a clean directory and deploys it with `actions/deploy-pages`. That
+avoids GitHub’s 100 MB git file limit. GitHub Releases allows APKs up to 2 GB.
+
+What still happens on a push to `master`:
+
+- KeyMatch, mooves, NumBlocks, and First Words keep committing their APKs
+  (they are under 100 MB) and their metadata to this repo, exactly as before.
+- That push starts Deploy F-Droid Pages. The workflow keeps the newest 3
+  version codes of each git-hosted app, re-signs the index, and publishes.
+
+Echoes of Elysium (and any later app that outgrows git) is listed in
+[`external-releases.yml`](external-releases.yml). The workflow downloads the
+newest release APKs from that GitHub repo, checks the `.apk.sha256` sidecar
+when one is published, and renames the file to
+`<packageName>_<versionCode>.apk` before `fdroid update`. Historical APKs
+stay in git. They are just not all copied into the Pages site. Three versions
+per app is enough for an update plus a rollback, and it keeps the site under
+GitHub Pages’ 1 GB limit.
+
+### Secrets
+
+On **Klas96/fdroid** → Settings → Secrets and variables → Actions, set the
+same values used by the app repos that already sign this index:
+
+| Secret | Purpose |
+| --- | --- |
+| `FDROID_KEYSTORE_BASE64` | Base64 of `keystore.p12` (the repo signing key, not an app upload key) |
+| `FDROID_KEYSTORE_PASS` | Password for that keystore and key |
+
+`config.yml` reads the password from the environment (`{env: FDROID_KEYSTORE_PASS}`).
+The workflow deletes `keystore.p12` and `config.yml` before it uploads the
+Pages artifact, and the verify step fails if either file, `.git`, or another
+private key file is in the upload directory.
+
+### Turn on Actions as the Pages source
+
+After this workflow is on `master`:
+
+1. Open **Settings → Pages → Build and deployment**.
+2. Set **Source** to **GitHub Actions** (leave the branch source only until this is merged, or the current site will go blank before the first deploy).
+3. If the merge push did not deploy (the first run can fail while Source is still “Deploy from a branch”), open **Actions → Deploy F-Droid Pages → Run workflow**.
+
+The client URL does not change. Confirm `https://klas96.github.io/fdroid/repo` still loads and that Echoes of Elysium shows 0.4.9 or newer.
+
+### Publish Echoes (or another Releases-hosted app) immediately
+
+Any push to `master` already refreshes external releases. To publish a release
+without waiting for another app’s push, either run the workflow by hand
+(`workflow_dispatch`) or send `repository_dispatch` from the app repo.
+
+`GITHUB_TOKEN` inside `Klas96/echoes-of-elysium` cannot dispatch into this
+repo. Create a fine-grained personal access token that can write **Contents**
+on `Klas96/fdroid`, store it as `FDROID_DISPATCH_TOKEN` in the app repo, and
+call this after the GitHub Release exists:
+
+```yaml
+- name: Publish to F-Droid Pages
+  env:
+    GH_TOKEN: ${{ secrets.FDROID_DISPATCH_TOKEN }}
+  run: |
+    gh api repos/Klas96/fdroid/dispatches \
+      -f event_type=publish-fdroid \
+      -f client_payload[repo]="${GITHUB_REPOSITORY}" \
+      -f client_payload[tag]="${GITHUB_REF_NAME}"
+```
+
+The payload is recorded for the run log. The workflow always publishes every
+app in `external-releases.yml`, not only the repo named in the payload. Stop
+copying the Echoes APK into this git repo: `v0.4.9` is 113 MB and the push
+is rejected. The release asset `echoes-of-elysium-<version>.apk` is enough.
+
+To move another app off git later, add a `sources:` entry in
+`external-releases.yml` and push. No workflow edit is required.
+
 ## 🔐 Maintainer notes: signing password
 
 The repo signing keystore (`keystore.p12`, gitignored) is unlocked with a

@@ -1,0 +1,32 @@
+# APKs published here instead of being committed to this git repo.
+# GitHub rejects files over 100 MB. GitHub Releases allows 2 GB.
+# deploy-pages.yml downloads the newest releases while `fdroid update` runs.
+#
+# Add another app by copying the echoes block and pushing this file to master
+# (or running the Deploy F-Droid Pages workflow).
+
+# Newest versionCodes kept per app. F-Droid updates only need the newest.
+# Older copies stay so a client can roll back one or two versions.
+# Three matches F-Droid's usual archive_older default. The Pages site must
+# stay under GitHub's 1 GB published-site limit (see max_site_mib).
+keep_versions: 3
+
+# Fail the deploy if the staged site is larger than this, instead of
+# publishing a site GitHub Pages will reject.
+max_site_mib: 950
+
+sources:
+  - repo: Klas96/echoes-of-elysium
+    package: se.klasholmgren.echoesofelysium
+    # Release assets are named echoes-of-elysium-<version>.apk. The deployer
+    # renames them to <package>_<versionCode>.apk after reading the manifest.
+    # Checksum sidecars (*.apk.sha256) are never treated as APKs.
+    asset_glob: "*.apk"
+    # 0.4.9 is versionCode 409 (MAJOR*10000 + MINOR*100 + PATCH) and is the
+    # first release that does not fit in git. Never publish an index older
+    # than that once this pipeline is live.
+    min_version_code: 409
+    # When Releases has fewer than keep_versions APKs, fill the rest from
+    # git blobs already in this repo. Echoes publishes every version, so
+    # this only matters while a repo is mid-migration.
+    git_fallback: true

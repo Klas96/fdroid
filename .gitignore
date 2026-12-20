@@ -43,6 +43,8 @@ logs/
 *.temp
 *.bak
 *.backup
+__pycache__/
+*.pyc
 
 # OS generated files
 .DS_Store
