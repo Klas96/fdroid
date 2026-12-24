@@ -56,6 +56,48 @@ class SelectTests(unittest.TestCase):
         self.assertEqual(chosen[0].source, "release:example/app@v0.4.9")
         self.assertTrue(all(item.source == "git-fallback" for item in chosen[1:]))
 
+    def test_source_keep_versions_limits_echoes_fallback(self) -> None:
+        git = [git_apk("se.klasholmgren.echoesofelysium", code) for code in (406, 407, 408)]
+        source = dp.SourceConfig(
+            repo="Klas96/echoes-of-elysium",
+            package="se.klasholmgren.echoesofelysium",
+            keep_versions=2,
+        )
+        got = [downloaded("se.klasholmgren.echoesofelysium", 411, "0.4.11")]
+        chosen = dp.select_apks(
+            git,
+            {"se.klasholmgren.echoesofelysium": got},
+            [source],
+            keep=3,
+            pins=set(),
+        )
+        self.assertEqual([item.version_code for item in chosen], [411, 408])
+
+    def test_git_apps_still_keep_the_default_window(self) -> None:
+        git = [git_apk("com.example.app", code) for code in (1, 2, 3, 4)]
+        git += [git_apk("se.klasholmgren.echoesofelysium", code) for code in (408, 409)]
+        source = dp.SourceConfig(
+            repo="Klas96/echoes-of-elysium",
+            package="se.klasholmgren.echoesofelysium",
+            keep_versions=2,
+        )
+        got = [
+            downloaded("se.klasholmgren.echoesofelysium", 411, "0.4.11"),
+            downloaded("se.klasholmgren.echoesofelysium", 410, "0.4.10"),
+        ]
+        chosen = dp.select_apks(
+            git,
+            {"se.klasholmgren.echoesofelysium": got},
+            [source],
+            keep=3,
+            pins=set(),
+        )
+        by_package: dict[str, list[int]] = {}
+        for item in chosen:
+            by_package.setdefault(item.package, []).append(item.version_code)
+        self.assertEqual(by_package["com.example.app"], [4, 3, 2])
+        self.assertEqual(by_package["se.klasholmgren.echoesofelysium"], [411, 410])
+
     def test_full_release_window_does_not_read_older_git_apks(self) -> None:
         git = [git_apk("se.klasholmgren.echoesofelysium", code) for code in (100, 407, 408)]
         source = dp.SourceConfig(
@@ -138,7 +180,7 @@ class PublishTests(unittest.TestCase):
 
 
 class ConfigTests(unittest.TestCase):
-    def test_real_config_lists_echoes_and_three_versions(self) -> None:
+    def test_real_config_lists_echoes_and_two_versions(self) -> None:
         root = Path(__file__).resolve().parents[1]
         config = dp.load_config(root / "external-releases.yml")
         self.assertEqual(config.keep_versions, 3)
@@ -148,6 +190,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(source.repo, "Klas96/echoes-of-elysium")
         self.assertEqual(source.package, "se.klasholmgren.echoesofelysium")
         self.assertEqual(source.min_version_code, 409)
+        self.assertEqual(source.keep_versions, 2)
         self.assertTrue(source.git_fallback)
 
     def test_disable_symlink_option_is_uncommented(self) -> None:

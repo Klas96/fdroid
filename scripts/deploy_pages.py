@@ -85,6 +85,7 @@ class SourceConfig:
     min_version_code: int | None = None
     git_fallback: bool = True
     include_prereleases: bool = False
+    keep_versions: int | None = None
 
 
 @dataclass
@@ -134,6 +135,10 @@ def load_config(path: Path) -> DeployConfig:
         if repo.count("/") != 1 or not package or ".." in package:
             fail(f"source needs repo: owner/name and a package id, got {item!r}")
         min_code = item.get("min_version_code")
+        source_keep = item.get("keep_versions")
+        keep_override = int(source_keep) if source_keep is not None else None
+        if keep_override is not None and keep_override < 1:
+            fail("keep_versions must be at least 1")
         sources.append(
             SourceConfig(
                 repo=repo,
@@ -142,6 +147,7 @@ def load_config(path: Path) -> DeployConfig:
                 min_version_code=int(min_code) if min_code is not None else None,
                 git_fallback=bool(item.get("git_fallback", True)),
                 include_prereleases=bool(item.get("include_prereleases", False)),
+                keep_versions=keep_override,
             )
         )
     return DeployConfig(keep_versions=keep, max_site_mib=max_site, sources=sources)
@@ -222,6 +228,12 @@ def select_apks(
     source_by_package = {source.package: source for source in sources}
     chosen: dict[tuple[str, int], ChosenApk] = {}
 
+    def keep_for(package: str) -> int:
+        source = source_by_package.get(package)
+        if source is not None and source.keep_versions is not None:
+            return source.keep_versions
+        return keep
+
     def add_git(apk: GitApk, source: str) -> None:
         key = (apk.package, apk.version_code)
         if key not in chosen:
@@ -251,14 +263,16 @@ def select_apks(
             add_git(apk, "git")
 
     for package, apks in downloaded.items():
-        for apk in apks:
+        keep_n = keep_for(package)
+        kept = sorted(apks, key=lambda item: item.version_code, reverse=True)[:keep_n]
+        for apk in kept:
             add_download(apk)
         source = source_by_package.get(package)
-        have = {apk.version_code for apk in apks}
-        if source and source.git_fallback and len(have) < keep:
+        have = {apk.version_code for apk in kept}
+        if source and source.git_fallback and len(have) < keep_n:
             ranked = sorted(by_package.get(package, []), key=lambda item: item.version_code, reverse=True)
             for apk in ranked:
-                if len(have) >= keep:
+                if len(have) >= keep_n:
                     break
                 if apk.version_code in have:
                     continue
@@ -517,7 +531,8 @@ def stage(repo_root: Path, work: Path) -> None:
     incoming.mkdir()
     downloaded: dict[str, list[DownloadedApk]] = {}
     for source in deploy.sources:
-        downloaded[source.package] = fetch_release_apks(source, deploy.keep_versions, incoming)
+        keep_n = source.keep_versions if source.keep_versions is not None else deploy.keep_versions
+        downloaded[source.package] = fetch_release_apks(source, keep_n, incoming)
 
     git_apks = list_git_apks(repo_root)
     chosen = select_apks(
@@ -567,6 +582,11 @@ def stage(repo_root: Path, work: Path) -> None:
                 "repo": source.repo,
                 "package": source.package,
                 "min_version_code": source.min_version_code,
+                "keep_versions": (
+                    source.keep_versions
+                    if source.keep_versions is not None
+                    else deploy.keep_versions
+                ),
             }
             for source in deploy.sources
         ],
