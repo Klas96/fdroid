@@ -9,6 +9,7 @@
 # Older copies stay so a client can roll back one or two versions.
 # Three matches F-Droid's usual archive_older default. The Pages site must
 # stay under GitHub's 1 GB published-site limit (see max_site_mib).
+# A source may set its own keep_versions; otherwise this default applies.
 keep_versions: 3
 
 # Fail the deploy if the staged site is larger than this, instead of
@@ -26,6 +27,9 @@ sources:
     # first release that does not fit in git. Never publish an index older
     # than that once this pipeline is live.
     min_version_code: 409
+    # Two newest Echoes APKs. Three 0.4.9+ builds plus the other apps exceed
+    # the Pages size budget.
+    keep_versions: 2
     # When Releases has fewer than keep_versions APKs, fill the rest from
     # git blobs already in this repo. Echoes publishes every version, so
     # this only matters while a repo is mid-migration.

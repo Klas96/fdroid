@@ -25,7 +25,9 @@ Do not commit the APK. GitHub rejects files over 100 MB. Publish it as a
 GitHub Release asset instead and list the repo in `external-releases.yml`.
 Echoes of Elysium is the first entry. Its release file is
 `echoes-of-elysium-<version>.apk`; the Pages workflow renames it to
-`se.klasholmgren.echoesofelysium_<versionCode>.apk`.
+`se.klasholmgren.echoesofelysium_<versionCode>.apk`. Echoes keeps the two
+newest version codes (`keep_versions: 2` on that source). Other apps keep
+the default of three.
 
 After the Release exists, start the Pages deploy with `workflow_dispatch`
 or `repository_dispatch` (`event_type: publish-fdroid`). See the README

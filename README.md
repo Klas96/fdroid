@@ -95,9 +95,9 @@ Echoes of Elysium (and any later app that outgrows git) is listed in
 newest release APKs from that GitHub repo, checks the `.apk.sha256` sidecar
 when one is published, and renames the file to
 `<packageName>_<versionCode>.apk` before `fdroid update`. Historical APKs
-stay in git. They are just not all copied into the Pages site. Three versions
-per app is enough for an update plus a rollback, and it keeps the site under
-GitHub Pages’ 1 GB limit.
+stay in git. They are just not all copied into the Pages site. Git-hosted apps
+keep three versions. Echoes keeps the two newest, which is enough for an
+update plus a rollback and keeps the site under GitHub Pages’ 1 GB limit.
 
 ### Secrets
 
